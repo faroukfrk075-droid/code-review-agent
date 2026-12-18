@@ -1,0 +1,44 @@
+🎯 Project: Multi-Agent Code Review System
+Goal: Build a system that automatically analyzes a GitHub Pull Request and produces a structured review: bug detection, security issues, performance suggestions, and style/architecture feedback. The orchestration uses LangGraph with a router that delegates analysis to specialized sub-agents, then a synthesis node that merges results.
+
+🏗️ Target architecture
+Ingestion node — fetches the PR diff (modified files, added/removed lines).
+
+Router node — inspects file extensions and routes to relevant agents (e.g., no security scan for CSS files).
+
+Specialized sub-agents (run in parallel):
+
+Security agent — SQL injection, hardcoded secrets, insecure deserialization.
+
+Performance agent — inefficient loops, N+1 queries, blocking operations.
+
+Style/Architecture agent — dead code, duplication, principle violations.
+
+Synthesis node — merges findings, deduplicates, prioritizes (Blocking → Architectural → Nitpick), and produces a verdict.
+
+🔧 Why Nemotron 3 Ultra fits
+Nemotron 3 Ultra is post-trained specifically for agentic workflows: planning, tool calling, sub-agent delegation, multi-turn error recovery. That's exactly the pattern you'll implement with LangGraph. Integration is direct via ChatNVIDIA:
+
+python
+from langchain_nvidia_ai_endpoints import ChatNVIDIA
+llm = ChatNVIDIA(model="nvidia/nemotron-3-ultra-550b-a55b")
+It supports native tool calling and contexts up to 1M tokens, useful for large diffs.
+
+📚 Reference projects (for inspiration, not copying)
+Zero-G Reviewer — LangGraph code review agent with routing to sub-agents (Security, Performance, Domain) and tiered output.
+
+SendraAI — multi-agent pipeline with orchestrator, specialized agents (Bug, Security, Quality, Tests), and final synthesizer.
+
+MACROmini — local system with 5 parallel agents and smart routing by file type.
+
+📄 Academic reference to cite on your CV
+An IEEE publication (March 2026) describes exactly this architecture: 4 agents via LangGraph (security specialist, performance optimizer, meta-cognitive critic, lead architect). Measured results: 40% reduction in false positives, line-number accuracy improved from 67% to 92%, hallucination rate dropped from 32% to 18%.
+
+✅ Final deliverables
+Public GitHub repo with README, architecture diagram (Mermaid or image), and launch instructions.
+
+Working demo on a real PR (even a small repo you control).
+
+CV line: "Designed a multi-agent code review system with LangGraph (4 specialized sub-agents, conditional routing, parallel synthesis) integrating NVIDIA Nemotron 3 Ultra via ChatNVIDIA."
+
+Ready to start? Tell me if you want me to detail Step 1 (project structure and environment setup) or give you the LangGraph graph skeleton directly.
