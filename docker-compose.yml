@@ -1,0 +1,21 @@
+# Minimal commented placeholder for docker-compose.
+#
+# No local services are wired up. The LLM runs remotely against DeepSeek's
+# API (via langchain-openai / ChatOpenAI), so no container is required for
+# the model itself. Extend this when you need supporting infrastructure
+# (e.g. a local GitHub webhook receiver or a Redis cache).
+#
+# services:
+#   app:
+#     build: .
+#     environment:
+#       - DEEPSEEK_API_KEY=${DEEPSEEK_API_KEY}
+#       - GITHUB_TOKEN=${GITHUB_TOKEN}
+#     env_file:
+#       - .env
+#
+#   # Example: redis for caching review results (future)
+#   # redis:
+#   #   image: redis:7-alpine
+#   #   ports:
+#   #     - "6379:6379"
