@@ -93,41 +93,47 @@ def test_empty_state_defaults():
 
 
 # ---------------------------------------------------------------------------
-# Config: get_llm/build_llm raise clear ValueError without DEEPSEEK_API_KEY
+# Config: get_llm/build_llm raise clear ValueError without OPENROUTER_API_KEY
 # ---------------------------------------------------------------------------
 
 def test_get_llm_raises_without_api_key(monkeypatch: pytest.MonkeyPatch):
-    """build_llm raises ValueError (not KeyError) when DEEPSEEK_API_KEY unset."""
-    monkeypatch.delenv("DEEPSEEK_API_KEY", raising=False)
+    """build_llm raises ValueError (not KeyError) when OPENROUTER_API_KEY unset."""
+    monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
     with pytest.raises(ValueError) as excinfo:
         build_llm()
-    assert "DEEPSEEK_API_KEY" in str(excinfo.value)
+    assert "OPENROUTER_API_KEY" in str(excinfo.value)
 
 
 def test_get_llm_config_raises_without_api_key(monkeypatch: pytest.MonkeyPatch):
-    monkeypatch.delenv("DEEPSEEK_API_KEY", raising=False)
+    monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
     with pytest.raises(ValueError):
         get_llm_config()
 
 
 def test_get_llm_config_defaults(monkeypatch: pytest.MonkeyPatch):
-    """Defaults are DeepSeek chat with the DeepSeek base URL."""
-    monkeypatch.setenv("DEEPSEEK_API_KEY", "sk-test")
-    monkeypatch.delenv("DEEPSEEK_MODEL", raising=False)
-    monkeypatch.delenv("DEEPSEEK_BASE_URL", raising=False)
+    """Defaults are OpenRouter free model with the OpenRouter base URL."""
+    monkeypatch.setenv("OPENROUTER_API_KEY", "sk-or-v1-test")
+    monkeypatch.delenv("LLM_MODEL", raising=False)
+    monkeypatch.delenv("LLM_BASE_URL", raising=False)
     cfg = get_llm_config()
     assert isinstance(cfg, LLMConfig)
-    assert cfg.model == "deepseek-chat"
-    assert cfg.base_url == "https://api.deepseek.com"
-    assert cfg.provider == "deepseek"
+    assert cfg.model == "openrouter/free"
+    assert cfg.base_url == "https://openrouter.ai/api/v1"
+    assert cfg.provider == "openrouter"
     assert cfg.temperature == 0.1
 
 
 def test_config_model_override_via_env(monkeypatch: pytest.MonkeyPatch):
-    monkeypatch.setenv("DEEPSEEK_API_KEY", "sk-test")
-    monkeypatch.setenv("DEEPSEEK_MODEL", "deepseek-reasoner")
+    monkeypatch.setenv("OPENROUTER_API_KEY", "sk-or-v1-test")
+    monkeypatch.setenv("LLM_MODEL", "openai/gpt-4o-mini")
     cfg = get_llm_config()
-    assert cfg.model == "deepseek-reasoner"
+    assert cfg.model == "openai/gpt-4o-mini"
+
+
+def test_get_llm_config_rejects_placeholder(monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setenv("OPENROUTER_API_KEY", "COLLE_TA_CLE_ICI")
+    with pytest.raises(ValueError, match="placeholder"):
+        get_llm_config()
 
 
 def test_secret_redaction():
