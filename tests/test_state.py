@@ -33,6 +33,7 @@ REQUIRED_KEYS = {
     "repo",
     "pr_number",
     "commit_sha",
+    "diff",
     "diff_text",
     "ignored_files",
     "active_agents",
@@ -40,6 +41,7 @@ REQUIRED_KEYS = {
     "security_findings",
     "bug_findings",
     "performance_findings",
+    "findings",
     "synthesis_output",
     "errors",
 }
@@ -48,6 +50,7 @@ REDUCER_KEYS = {
     "security_findings",
     "bug_findings",
     "performance_findings",
+    "findings",
     "errors",
 }
 
@@ -81,6 +84,7 @@ def test_empty_state_defaults():
     assert state["repo"] == "owner/repo"
     assert state["pr_number"] == 42
     assert state["commit_sha"] == "deadbeef"
+    assert state["diff"] == ""
     assert state["diff_text"] == ""
     assert state["ignored_files"] == []
     assert state["active_agents"] == []
@@ -88,6 +92,7 @@ def test_empty_state_defaults():
     assert state["security_findings"] == []
     assert state["bug_findings"] == []
     assert state["performance_findings"] == []
+    assert state["findings"] == []
     assert state["synthesis_output"] is None
     assert state["errors"] == []
 
@@ -98,14 +103,16 @@ def test_empty_state_defaults():
 
 def test_get_llm_raises_without_api_key(monkeypatch: pytest.MonkeyPatch):
     """build_llm raises ValueError (not KeyError) when OPENROUTER_API_KEY unset."""
-    monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
+    # load_dotenv(override=False) uses setdefault, so setting the key to an
+    # empty value prevents it being re-populated from .env.
+    monkeypatch.setenv("OPENROUTER_API_KEY", "")
     with pytest.raises(ValueError) as excinfo:
         build_llm()
     assert "OPENROUTER_API_KEY" in str(excinfo.value)
 
 
 def test_get_llm_config_raises_without_api_key(monkeypatch: pytest.MonkeyPatch):
-    monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
+    monkeypatch.setenv("OPENROUTER_API_KEY", "")
     with pytest.raises(ValueError):
         get_llm_config()
 
@@ -307,3 +314,53 @@ def test_graph_offline_no_api_key_needed(monkeypatch: pytest.MonkeyPatch):
     )
     result = run_dummy(llm_factory=lambda cfg: fake)
     assert result["synthesis_output"] is not None
+
+
+def test_local_diff_ingestion_skips_github(monkeypatch: pytest.MonkeyPatch):
+    """Local diff input flows through the graph without GitHub metadata/fetching."""
+    def unexpected_fetch(self, repo, pr_number):
+        raise AssertionError("GitHub fetch should not run for local diff mode")
+
+    monkeypatch.setattr("src.graph.DiffFetcher.fetch_diff", unexpected_fetch)
+
+    def dispatch(messages):
+        prompt = "\n".join(str(getattr(message, "content", "")) for message in messages)
+        if "Final Reviewer" in prompt:
+            return make_final_json("local diff complete", [])
+        return make_report_json([])
+
+    fake = FakeLLM(responses=[dispatch, dispatch, dispatch, dispatch])
+    graph = build_graph(llm_factory=lambda cfg: fake)
+    local_diff = "diff --git a/a.py b/a.py\n"
+    result = graph.invoke({"diff": local_diff, "findings": []})
+
+    assert result["diff_text"] == local_diff
+    assert "findings" in result
+    assert isinstance(result["findings"], list)
+    assert result["synthesis_output"]["summary"] == "local diff complete"
+
+
+def test_github_ingestion_uses_fetcher(monkeypatch: pytest.MonkeyPatch):
+    """GitHub PR mode calls DiffFetcher with repo and PR number."""
+    fetched = "diff --git a/fetched.py b/fetched.py\n"
+    calls = []
+
+    def fetch_diff(self, repo, pr_number):
+        calls.append((repo, pr_number))
+        return fetched
+
+    monkeypatch.setattr("src.graph.DiffFetcher.fetch_diff", fetch_diff)
+
+    def dispatch(messages):
+        prompt = "\n".join(str(getattr(message, "content", "")) for message in messages)
+        if "Final Reviewer" in prompt:
+            return make_final_json("github diff complete", [])
+        return make_report_json([])
+
+    fake = FakeLLM(responses=[dispatch, dispatch, dispatch, dispatch])
+    graph = build_graph(llm_factory=lambda cfg: fake)
+    result = graph.invoke({"repo": "owner/repo", "pr_number": 42, "findings": []})
+
+    assert calls == [("owner/repo", 42)]
+    assert result["diff_text"] == fetched
+    assert result["synthesis_output"]["summary"] == "github diff complete"

@@ -27,6 +27,7 @@ class ReviewState(TypedDict, total=False):
         repo: GitHub repository owner/name (e.g. "owner/repo").
         pr_number: Pull request number.
         commit_sha: HEAD commit SHA of the PR.
+        diff: Local unified diff supplied directly by a caller.
         diff_text: The unified diff text for the PR.
         ignored_files: File paths to skip during review.
 
@@ -36,6 +37,7 @@ class ReviewState(TypedDict, total=False):
         security_findings: Findings from the security agent (accumulated).
         bug_findings: Findings from the bug detection agent (accumulated).
         performance_findings: Findings from the performance agent (accumulated).
+        findings: Findings merged from all specialized agents.
 
         synthesis_output: Aggregated review output from the Final Reviewer.
 
@@ -46,6 +48,7 @@ class ReviewState(TypedDict, total=False):
     repo: str
     pr_number: int
     commit_sha: str
+    diff: str
     diff_text: str
     ignored_files: list[str]
 
@@ -58,6 +61,7 @@ class ReviewState(TypedDict, total=False):
     security_findings: Annotated[list[Finding], operator.add]
     bug_findings: Annotated[list[Finding], operator.add]
     performance_findings: Annotated[list[Finding], operator.add]
+    findings: Annotated[list[Finding], operator.add]
 
     # Synthesis output
     synthesis_output: dict | str | None
@@ -66,12 +70,15 @@ class ReviewState(TypedDict, total=False):
     errors: Annotated[list[str], operator.add]
 
 
-def empty_state(repo: str, pr_number: int, commit_sha: str) -> ReviewState:
+def empty_state(
+    repo: str, pr_number: int, commit_sha: str, diff: str = ""
+) -> ReviewState:
     """Return a ReviewState with all required keys initialized to defaults."""
     return {
         "repo": repo,
         "pr_number": pr_number,
         "commit_sha": commit_sha,
+        "diff": diff,
         "diff_text": "",
         "ignored_files": [],
         "active_agents": [],
@@ -79,6 +86,7 @@ def empty_state(repo: str, pr_number: int, commit_sha: str) -> ReviewState:
         "security_findings": [],
         "bug_findings": [],
         "performance_findings": [],
+        "findings": [],
         "synthesis_output": None,
         "errors": [],
     }

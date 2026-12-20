@@ -217,23 +217,50 @@ def parse_final_review(raw: str) -> FinalReview | None:
 # Shared LLM invocation
 # ---------------------------------------------------------------------------
 
+#: Default structured-output steering method for ChatOpenAI/OpenRouter.
+#: Accepts "function_calling", "json_schema", or "json_mode".
+DEFAULT_STRUCTURED_METHOD = "function_calling"
+
+
 def invoke_structured(
     llm: BaseLanguageModel,
     system_prompt: str,
     user_prompt: str,
     schema: type,
+    method: str = DEFAULT_STRUCTURED_METHOD,
 ) -> Any:
     """Invoke an LLM with structured-output support, falling back to text.
 
-    If the model/provider supports with_structured_output, use it. Otherwise,
+    The steering method (``"function_calling"``, ``"json_schema"``, or
+    ``"json_mode"``) is configurable and passed straight through to
+    ``with_structured_output``. If the model/provider does not support it,
     fall back to a plain text invocation and parse defensively.
+
+    Args:
+        llm: Language model instance.
+        system_prompt: System message content.
+        user_prompt: User message content.
+        schema: Pydantic model (or schema) to enforce.
+        method: Steering method for ``with_structured_output``. Defaults to
+            ``"function_calling"`` (unchanged prior behavior).
+
+    Returns:
+        Parsed structured output, a raw string, or a message content,
+        depending on the model's response.
     """
     structured = None
     if hasattr(llm, "with_structured_output"):
         try:
-            structured = llm.with_structured_output(schema)
-        except Exception:  # noqa: BLE001
-            structured = None
+            structured = llm.with_structured_output(schema, method=method)
+        except Exception:  # noqa: BLE001 - fall through to text path
+            logger.warning(
+                "Structured output failed with method=%r; retrying default",
+                method,
+            )
+            try:
+                structured = llm.with_structured_output(schema)
+            except Exception:  # noqa: BLE001
+                structured = None
 
     if structured is not None:
         try:
@@ -256,6 +283,7 @@ def run_llm_agent(
     schema: type,
     state: ReviewState,
     findings_key: str,
+    method: str = DEFAULT_STRUCTURED_METHOD,
 ) -> dict[str, Any]:
     """Execute an LLM-backed agent and merge a partial state update.
 
@@ -264,10 +292,16 @@ def run_llm_agent(
     failures; instead it appends to `errors` and returns empty findings.
     """
     try:
-        result = invoke_structured(llm, system_prompt, user_prompt, schema)
+        result = invoke_structured(
+            llm, system_prompt, user_prompt, schema, method=method
+        )
         report = _coerce_to_report(result, agent)
         findings = [_finding_to_dict(f, agent) for f in report.findings]
-        update: dict[str, Any] = {findings_key: findings, "current_agent": [agent]}
+        update: dict[str, Any] = {
+            findings_key: findings,
+            "findings": findings,
+            "current_agent": [agent],
+        }
         if not findings:
             # Not an error by itself; an agent may legitimately find nothing.
             update["current_agent"] = [agent]
@@ -340,6 +374,20 @@ class BaseAgent(ABC):
     name: str = "base"
     findings_key: str = "findings"
     system_prompt: str = ""
+    #: Structured-output steering method for with_structured_output.
+    #: Overridable per-subclass and/or via env LLM_STRUCTURED_METHOD.
+    structured_output_method: str = DEFAULT_STRUCTURED_METHOD
+
+    def _effective_method(self) -> str:
+        """Return the configured method, falling back to env/default."""
+        import os
+
+        method = (
+            self.structured_output_method
+            or os.getenv("LLM_STRUCTURED_METHOD")
+            or DEFAULT_STRUCTURED_METHOD
+        )
+        return method
 
     def __init__(
         self,
@@ -393,8 +441,17 @@ class BaseAgent(ABC):
         """Execute the agent and return a partial state update."""
         raise NotImplementedError
 
-    def _llm_run(self, state: ReviewState, schema: type) -> dict[str, Any]:
-        """Run the configured LLM agent with the shared defensive pipeline."""
+    def _llm_run(
+        self, state: ReviewState, schema: type, method: str = DEFAULT_STRUCTURED_METHOD
+    ) -> dict[str, Any]:
+        """Run the configured LLM agent with the shared defensive pipeline.
+
+        Args:
+            state: Current ReviewState.
+            schema: Pydantic schema to enforce.
+            method: Structured-output steering method; defaults to
+                ``"function_calling"``.
+        """
         user_prompt = self.build_user_prompt(state)
         return run_llm_agent(
             self.llm,
@@ -404,4 +461,5 @@ class BaseAgent(ABC):
             schema=schema,
             state=state,
             findings_key=self.findings_key,
+            method=method or self._effective_method(),
         )

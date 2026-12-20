@@ -48,12 +48,26 @@ def _make_node(agent: BaseAgent):
 
 
 def ingest_diff_node(state: ReviewState) -> dict[str, Any]:
-    """Ingestion node: fetch the PR diff (stub, no network call).
+    """Set diff_text from a local diff or fetch it for a GitHub PR."""
+    if "diff" in state:
+        diff_text = state["diff"]
+        if not isinstance(diff_text, str):
+            raise ValueError("Local diff input 'diff' must be a string.")
+        return {
+            "diff_text": diff_text,
+            "ignored_files": [],
+        }
 
-    Sets diff_text and initial ignored_files using the DiffFetcher stub.
-    """
+    repo = state.get("repo")
+    pr_number = state.get("pr_number")
+    if not repo or pr_number is None:
+        raise ValueError(
+            "Provide local diff 'diff', or both 'repo' and 'pr_number' "
+            "for GitHub PR ingestion."
+        )
+
     fetcher = DiffFetcher()
-    diff_text = fetcher.fetch_diff(state["repo"], state["pr_number"])
+    diff_text = fetcher.fetch_diff(repo, pr_number)
     return {
         "diff_text": diff_text,
         "ignored_files": [],
