@@ -31,6 +31,7 @@ logger = logging.getLogger(__name__)
 # Secret patterns that must never leak into logs, state, or errors.
 _SECRET_PATTERNS = [
     re.compile(r"\bsk-[A-Za-z0-9_\-]{10,}\b"),  # DeepSeek / OpenAI style keys
+    re.compile(r"\bnvapi-[A-Za-z0-9_\-]{10,}\b"),  # NVIDIA API keys
     re.compile(r"\bghp_[A-Za-z0-9]{20,}\b"),  # GitHub classic PATs
     re.compile(r"\bghs_[A-Za-z0-9]{20,}\b"),
     re.compile(r"\bgithub_pat_[A-Za-z0-9_]{20,}\b"),
@@ -227,7 +228,7 @@ def invoke_structured(
     system_prompt: str,
     user_prompt: str,
     schema: type,
-    method: str = DEFAULT_STRUCTURED_METHOD,
+    method: str | None = None,
 ) -> Any:
     """Invoke an LLM with structured-output support, falling back to text.
 
@@ -248,6 +249,7 @@ def invoke_structured(
         Parsed structured output, a raw string, or a message content,
         depending on the model's response.
     """
+    method = method or DEFAULT_STRUCTURED_METHOD
     structured = None
     if hasattr(llm, "with_structured_output"):
         try:
@@ -283,7 +285,7 @@ def run_llm_agent(
     schema: type,
     state: ReviewState,
     findings_key: str,
-    method: str = DEFAULT_STRUCTURED_METHOD,
+    method: str | None = None,
 ) -> dict[str, Any]:
     """Execute an LLM-backed agent and merge a partial state update.
 
@@ -382,12 +384,14 @@ class BaseAgent(ABC):
         """Return the configured method, falling back to env/default."""
         import os
 
-        method = (
-            self.structured_output_method
-            or os.getenv("LLM_STRUCTURED_METHOD")
-            or DEFAULT_STRUCTURED_METHOD
-        )
-        return method
+        method = (os.getenv("LLM_STRUCTURED_METHOD") or "").strip()
+        if method:
+            return method
+        if self._llm_config is not None and self._llm_config.structured_method:
+            return self._llm_config.structured_method
+        if self.structured_output_method:
+            return self.structured_output_method
+        return DEFAULT_STRUCTURED_METHOD
 
     def __init__(
         self,
@@ -442,7 +446,7 @@ class BaseAgent(ABC):
         raise NotImplementedError
 
     def _llm_run(
-        self, state: ReviewState, schema: type, method: str = DEFAULT_STRUCTURED_METHOD
+        self, state: ReviewState, schema: type, method: str | None = None
     ) -> dict[str, Any]:
         """Run the configured LLM agent with the shared defensive pipeline.
 

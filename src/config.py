@@ -1,28 +1,15 @@
-"""Centralized LLM configuration and factory.
-
-This module is the single place that knows how to construct the review
-system's LLM using OpenRouter via LangChain ChatOpenAI.
-
-Environment variables (see .env.example):
-  OPENROUTER_API_KEY   (required for get_llm() / get_llm_config())
-  LLM_BASE_URL         (default: https://openrouter.ai/api/v1)
-  LLM_MODEL            (default: openrouter/free)
-  LLM_TEMPERATURE      (default: 0.1)
-  LLM_MAX_TOKENS       (optional; default unset)
-  LLM_TIMEOUT          (default: 60 seconds)
-  LLM_MAX_RETRIES      (default: 2)
-
-Importing this module never requires an API key and never performs network
-I/O. Only get_llm() / get_llm_config() raise ValueError when the key is missing.
-"""
+"""Centralized LLM configuration and factory."""
 
 from __future__ import annotations
 
 import os
 from typing import Any
+import logging
 
 from dotenv import load_dotenv
 from pydantic import BaseModel, Field
+
+logger = logging.getLogger(__name__)
 
 
 def _load_env() -> None:
@@ -34,6 +21,14 @@ _load_env()
 
 DEFAULT_OPENROUTER_MODEL = "openrouter/free"
 DEFAULT_OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1"
+DEFAULT_NVIDIA_MODEL = "nvidia/nemotron-3-ultra-550b-a55b"
+DEFAULT_NVIDIA_BASE_URL = "https://integrate.api.nvidia.com/v1"
+PLACEHOLDER_KEYS = {
+    "your_openrouter_key_here",
+    "your_nvidia_api_key_here",
+    "your_api_key_here",
+    "colle_ta_cle_ici",
+}
 
 # LangSmith / tracing configuration (optional, not required)
 LANGCHAIN_TRACING_V2 = os.getenv("LANGCHAIN_TRACING_V2", "false")
@@ -41,7 +36,7 @@ LANGCHAIN_PROJECT = os.getenv("LANGCHAIN_PROJECT", "code-review-agent")
 
 
 class LLMConfig(BaseModel):
-    """Unified configuration for the OpenRouter review LLM."""
+    """Unified configuration for an OpenRouter or NVIDIA review LLM."""
 
     provider: str = Field(
         default="openrouter",
@@ -54,9 +49,7 @@ class LLMConfig(BaseModel):
     api_key: str | None = Field(
         default=None, description="API key; normally loaded from api_key_env."
     )
-    model: str = Field(
-        default=DEFAULT_OPENROUTER_MODEL, description="OpenRouter model identifier."
-    )
+    model: str = Field(default=DEFAULT_OPENROUTER_MODEL)
     base_url: str | None = Field(
         default=DEFAULT_OPENROUTER_BASE_URL,
         description="OpenRouter API base URL.",
@@ -73,6 +66,8 @@ class LLMConfig(BaseModel):
     max_retries: int = Field(
         default=2, description="Retry count for transient API failures."
     )
+    fallback_provider: str | None = Field(default=None)
+    structured_method: str | None = Field(default=None)
 
     def model_dump_for_llm(self) -> dict[str, Any]:
         """Return kwargs suitable for ChatOpenAI construction."""
@@ -92,42 +87,94 @@ class LLMConfig(BaseModel):
 
 
 def get_llm_config() -> LLMConfig:
-    """Build an LLMConfig from environment variables.
-
-    Raises:
-        ValueError: if OPENROUTER_API_KEY is not set.
-    """
+    """Build an LLMConfig from environment variables."""
     _load_env()
-    api_key = (os.getenv("OPENROUTER_API_KEY") or "").strip()
+    requested = (os.getenv("LLM_PROVIDER") or "openrouter").strip().lower()
+    if requested not in {"openrouter", "nvidia", "auto"}:
+        raise ValueError("LLM_PROVIDER must be one of: openrouter, nvidia, auto")
+
+    if requested == "auto":
+        provider = _provider_with_usable_key("openrouter")
+        if provider is None:
+            provider = _provider_with_usable_key("nvidia")
+        if provider is None:
+            provider = "openrouter"
+    else:
+        provider = requested
+
+    fallback = (os.getenv("LLM_FALLBACK_PROVIDER") or "").strip().lower() or None
+    if fallback not in {None, "openrouter", "nvidia"}:
+        raise ValueError("LLM_FALLBACK_PROVIDER must be openrouter or nvidia")
+    if requested == "auto" and fallback is None:
+        fallback = "nvidia" if provider == "openrouter" else "openrouter"
+    if fallback == provider:
+        fallback = None
+
+    return _get_provider_config(provider, fallback=fallback)
+
+
+def _provider_with_usable_key(provider: str) -> str | None:
+    env_name = "OPENROUTER_API_KEY" if provider == "openrouter" else "NVIDIA_API_KEY"
+    key = (os.getenv(env_name) or "").strip()
+    if key and key.lower() not in PLACEHOLDER_KEYS and not key.lower().startswith("your_"):
+        return provider
+    return None
+
+
+def _get_provider_config(provider: str, fallback: str | None = None) -> LLMConfig:
+    if provider == "openrouter":
+        env_name = "OPENROUTER_API_KEY"
+        default_model = DEFAULT_OPENROUTER_MODEL
+        default_base_url = os.getenv("LLM_BASE_URL") or DEFAULT_OPENROUTER_BASE_URL
+    else:
+        env_name = "NVIDIA_API_KEY"
+        default_model = DEFAULT_NVIDIA_MODEL
+        default_base_url = DEFAULT_NVIDIA_BASE_URL
+
+    api_key = (os.getenv(env_name) or "").strip()
     if not api_key:
         raise ValueError(
-            "OPENROUTER_API_KEY environment variable is not set. "
-            "Update .env based on .env.example and set OPENROUTER_API_KEY."
+            f"{env_name} environment variable is not set. "
+            f"Set {env_name} to use the {provider} provider."
         )
-    if api_key.lower() in {
-        "your_openrouter_key_here",
-        "colle_ta_cle_ici",
-        "your_api_key_here",
+    if api_key.lower() in PLACEHOLDER_KEYS or api_key.lower().startswith("your_"):
+        raise ValueError(
+            f"{env_name} is still set to a placeholder. "
+            f"Replace it with a valid {provider} API key."
+        )
+
+    model = (os.getenv("LLM_MODEL") or default_model).strip()
+    explicit_method = (os.getenv("LLM_STRUCTURED_METHOD") or "").strip() or None
+    if explicit_method is not None and explicit_method not in {
+        "function_calling",
+        "json_schema",
+        "json_mode",
     }:
         raise ValueError(
-            "OPENROUTER_API_KEY is still set to a placeholder. "
-            "Replace it in .env with a valid OpenRouter API key."
+            "LLM_STRUCTURED_METHOD must be one of: function_calling, json_schema, json_mode"
         )
-
-    model = (os.getenv("LLM_MODEL") or DEFAULT_OPENROUTER_MODEL).strip()
-    base_url = (os.getenv("LLM_BASE_URL") or DEFAULT_OPENROUTER_BASE_URL).strip()
+    structured_method = explicit_method or (
+        "function_calling" if provider == "nvidia" else "function_calling"
+    )
 
     return LLMConfig(
-        provider="openrouter",
-        api_key_env="OPENROUTER_API_KEY",
+        provider=provider,
+        api_key_env=env_name,
         api_key=api_key,
         model=model,
-        base_url=base_url,
+        base_url=default_base_url,
         temperature=float(os.getenv("LLM_TEMPERATURE", "0.1")),
         max_tokens=_optional_int(os.getenv("LLM_MAX_TOKENS")),
         timeout=float(os.getenv("LLM_TIMEOUT", "60")),
         max_retries=int(os.getenv("LLM_MAX_RETRIES", "2")),
+        fallback_provider=fallback,
+        structured_method=structured_method,
     )
+
+
+def get_provider_config(provider: str) -> LLMConfig:
+    """Resolve one provider without resolving or requiring the selected fallback."""
+    return _get_provider_config(provider)
 
 
 def _optional_int(value: str | None) -> int | None:
@@ -140,12 +187,28 @@ def _optional_int(value: str | None) -> int | None:
 
 
 def build_llm(config: LLMConfig | None = None):
-    """Construct a LangChain ChatOpenAI client configured for OpenRouter."""
+    """Construct the primary model and optional transient-error fallback."""
     cfg = config or get_llm_config()
-
     from langchain_openai import ChatOpenAI  # lazy import
 
-    return ChatOpenAI(**cfg.model_dump_for_llm())
+    primary = ChatOpenAI(**cfg.model_dump_for_llm())
+    if cfg.fallback_provider is None:
+        return primary
+
+    try:
+        fallback_config = get_provider_config(cfg.fallback_provider)
+    except ValueError:
+        logger.info(
+            "LLM fallback provider %s is unavailable; continuing with %s",
+            cfg.fallback_provider,
+            cfg.provider,
+        )
+        return primary
+
+    fallback = ChatOpenAI(**fallback_config.model_dump_for_llm())
+    from .fallback import FallbackLLM
+
+    return FallbackLLM(primary, cfg.provider, cfg.model, fallback, cfg.fallback_provider, fallback_config.model)
 
 
 def get_llm(config: LLMConfig | None = None):

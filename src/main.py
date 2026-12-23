@@ -1,20 +1,25 @@
-"""CLI entry point for the code review agent.
-
-Running `python -m src.main` prints an initialization message and exits 0
-without requiring OPENROUTER_API_KEY or calling any LLM. It never prints or
-logs API keys.
-"""
+"""CLI entry point for the code review agent."""
 
 from __future__ import annotations
 
+import argparse
 import sys
 
 
 def main() -> int:
-    """Print initialization message and return exit code 0."""
+    parser = argparse.ArgumentParser(
+        description="Code Review Agent (offline stub / initialization check)"
+    )
+    parser.add_argument(
+        "--offline",
+        action="store_true",
+        help="Run without LLM or GitHub network calls (default)",
+    )
+    args = parser.parse_args()
+    del args
     print("Code Review Agent initialized")
-    print("  provider: openrouter (ChatOpenAI, default model: openrouter/free)")
-    print("  stub/offline mode: no LLM or GitHub calls made")
+    print("  providers: OpenRouter and NVIDIA (configured via environment)")
+    print("  mode: offline stub; no LLM or GitHub calls made")
     return 0
 
 
