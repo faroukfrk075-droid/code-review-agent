@@ -125,6 +125,9 @@ def _get_provider_config(provider: str, fallback: str | None = None) -> LLMConfi
     if provider == "openrouter":
         env_name = "OPENROUTER_API_KEY"
         default_model = DEFAULT_OPENROUTER_MODEL
+        # LLM_BASE_URL is an OpenRouter compatibility override. NVIDIA
+        # always uses its own endpoint so a leftover OpenRouter value cannot
+        # redirect NVIDIA requests.
         default_base_url = os.getenv("LLM_BASE_URL") or DEFAULT_OPENROUTER_BASE_URL
     else:
         env_name = "NVIDIA_API_KEY"

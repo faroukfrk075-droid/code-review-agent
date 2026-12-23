@@ -21,7 +21,7 @@ def test_nvidia_config_resolution(monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setenv("LLM_PROVIDER", "nvidia")
     monkeypatch.setenv("NVIDIA_API_KEY", "nvapi-test")
     monkeypatch.setenv("LLM_MODEL", "")
-    monkeypatch.delenv("LLM_BASE_URL", raising=False)
+    monkeypatch.setenv("LLM_BASE_URL", "https://openrouter.ai/api/v1")
 
     cfg = get_llm_config()
 

@@ -148,6 +148,11 @@ def test_valid_public_pr_without_token(monkeypatch: pytest.MonkeyPatch):
     assert result == _VALID_DIFF
 
 
+def test_fetch_pr_diff_alias(monkeypatch: pytest.MonkeyPatch):
+    _make_fetcher(monkeypatch, [(200, _VALID_DIFF.encode())])
+    assert DiffFetcher().fetch_pr_diff("owner/name", 7) == _VALID_DIFF
+
+
 def test_valid_pr_with_token(monkeypatch: pytest.MonkeyPatch):
     """A valid PR with GITHUB_TOKEN returns the diff."""
     _make_fetcher(monkeypatch, [(200, _VALID_DIFF.encode())])

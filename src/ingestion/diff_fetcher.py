@@ -120,6 +120,10 @@ class DiffFetcher:
 
         return diff_text
 
+    def fetch_pr_diff(self, repo: str, pr_number: int) -> str:
+        """Compatibility alias for callers that name retrieval by PR."""
+        return self.fetch_diff(repo, pr_number)
+
     @staticmethod
     def _validate_repo(repo: object) -> None:
         if not isinstance(repo, str) or not _REPO_RE.match(repo):
