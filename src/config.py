@@ -11,6 +11,8 @@ from pydantic import BaseModel, Field
 
 logger = logging.getLogger(__name__)
 
+DEFAULT_STRUCTURED_METHOD = "function_calling"
+
 
 def _load_env() -> None:
     """Load environment variables from .env if present (safe on import)."""
@@ -21,7 +23,7 @@ _load_env()
 
 DEFAULT_OPENROUTER_MODEL = "openrouter/free"
 DEFAULT_OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1"
-DEFAULT_NVIDIA_MODEL = "nvidia/nemotron-3-ultra-550b-a55b"
+DEFAULT_NVIDIA_MODEL = "nvidia/nemotron-3.5-super-vl-120b-a12b"
 DEFAULT_NVIDIA_BASE_URL = "https://integrate.api.nvidia.com/v1"
 PLACEHOLDER_KEYS = {
     "your_openrouter_key_here",
@@ -156,9 +158,8 @@ def _get_provider_config(provider: str, fallback: str | None = None) -> LLMConfi
         raise ValueError(
             "LLM_STRUCTURED_METHOD must be one of: function_calling, json_schema, json_mode"
         )
-    structured_method = explicit_method or (
-        "function_calling" if provider == "nvidia" else "function_calling"
-    )
+
+    structured_method = explicit_method or DEFAULT_STRUCTURED_METHOD
 
     return LLMConfig(
         provider=provider,
@@ -209,10 +210,17 @@ def build_llm(config: LLMConfig | None = None):
         return primary
 
     fallback = ChatOpenAI(**fallback_config.model_dump_for_llm())
+
     from .fallback import FallbackLLM
 
-    return FallbackLLM(primary, cfg.provider, cfg.model, fallback, cfg.fallback_provider, fallback_config.model)
-
+    return FallbackLLM(
+        primary=primary,
+        primary_provider=cfg.provider,
+        primary_model=cfg.model,
+        fallback=fallback,
+        fallback_provider=cfg.fallback_provider,
+        fallback_model=fallback_config.model,
+    )
 
 def get_llm(config: LLMConfig | None = None):
     """Alias for build_llm, preserving the original helper name."""

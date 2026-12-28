@@ -1,9 +1,9 @@
 # Code Review Agent
 
 A LangGraph-based multi-agent system for reviewing GitHub pull request diffs.
-The project uses an OpenRouter-compatible model through LangChain
-`ChatOpenAI`, with specialized security, bug-detection, and performance
-agents followed by a final synthesizer.
+The project uses OpenRouter or NVIDIA NIM OpenAI-compatible models through
+LangChain `ChatOpenAI`, with specialized security, bug-detection, and
+performance agents followed by a final synthesizer.
 
 The implemented workflow can ingest either a unified diff supplied directly
 or a GitHub pull request diff fetched from the GitHub REST API.
@@ -128,7 +128,7 @@ configured application service.
 | --- | --- |
 | Workflow | LangGraph `StateGraph` |
 | LLM integration | LangChain Core and `langchain-openai` `ChatOpenAI` |
-| Provider | OpenRouter-compatible API |
+| Provider | OpenRouter and NVIDIA NIM OpenAI-compatible APIs |
 | Structured data | Pydantic |
 | Environment | `python-dotenv` |
 | GitHub diff HTTP | Python `urllib` standard library |
@@ -182,6 +182,12 @@ OPENROUTER_API_KEY=replace-with-your-key
 LLM_BASE_URL=https://openrouter.ai/api/v1
 LLM_MODEL=openrouter/free
 
+# NVIDIA alternative
+NVIDIA_API_KEY=replace-with-your-nvidia-key
+# LLM_PROVIDER=nvidia
+# LLM_MODEL=nvidia/nemotron-3.5-super-vl-120b-a12b
+LLM_FALLBACK_PROVIDER=openrouter
+
 LLM_TEMPERATURE=0.1
 LLM_TIMEOUT=60
 LLM_MAX_RETRIES=2
@@ -198,6 +204,7 @@ Do not commit real API keys or tokens.
 | Variable | Required | Purpose |
 | --- | --- | --- |
 | `OPENROUTER_API_KEY` | Required for live LLM calls | OpenRouter credential; placeholder values are rejected |
+| `NVIDIA_API_KEY` | Required when `LLM_PROVIDER=nvidia` | NVIDIA NIM credential; placeholder values are rejected |
 | `LLM_MODEL` | Optional | Model identifier; defaults to `openrouter/free` |
 | `LLM_BASE_URL` | Optional | OpenRouter-compatible base URL; defaults to `https://openrouter.ai/api/v1` |
 | `LLM_TEMPERATURE` | Optional | Sampling temperature; default `0.1` |
@@ -209,12 +216,18 @@ Do not commit real API keys or tokens.
 | `LANGCHAIN_TRACING_V2` | Optional | LangSmith/LangChain tracing switch |
 | `LANGCHAIN_PROJECT` | Optional | LangSmith/LangChain project name |
 | `LANGCHAIN_API_KEY` | Optional | LangSmith/LangChain tracing credential |
-| `LLM_PROVIDER` | Optional | Configuration documentation/selector; current config uses OpenRouter |
+| `LLM_PROVIDER` | Optional | `openrouter`, `nvidia`, or `auto`; default `openrouter` |
+| `LLM_FALLBACK_PROVIDER` | Optional | Transient-error fallback provider (`openrouter` or `nvidia`) |
 | `CODE_REVIEW_LIVE_TEST` | Test-only | Set to `1` to enable the opt-in live integration test |
 
-Only `OPENROUTER_API_KEY` is required by `get_llm_config()`. GitHub public
-PR requests can omit `GITHUB_TOKEN`, subject to GitHub API availability and
-rate limits.
+NVIDIA uses `https://integrate.api.nvidia.com/v1` and
+`nvidia/nemotron-3.5-super-vl-120b-a12b` by default. `LLM_FALLBACK_PROVIDER`
+is recommended as `openrouter`. Live checks found account/function routing
+404 errors for `nvidia/nemotron-3-ultra-550b-a55b`, while
+`nvidia/nemotron-3.5-super-vl-120b-a12b` passed. `LLM_BASE_URL` is treated as
+an OpenRouter override and is not used to redirect NVIDIA requests. GitHub
+public PR requests can omit `GITHUB_TOKEN`, subject to GitHub API availability
+and rate limits.
 
 ## Usage
 
