@@ -4,7 +4,7 @@ Never imported by pytest, never printing API keys, not touching
 FINAL_REPORT.md, .env, src/config.py, or src/fallback.py.
 
 Usage (opt-in, requires LLM key + network):
-    LLM_PROVIDER=openrouter LLM_MODEL=openrouter/free python -m scripts.smoke_graph_live
+    LLM_PROVIDER=nvidia LLM_MODEL= LLM_FALLBACK_PROVIDER=openrouter python -m scripts.smoke_graph_live
 """
 from __future__ import annotations
 
@@ -14,7 +14,6 @@ import traceback
 
 from src.graph import build_graph
 from src.state import empty_state
-from tests.fakes import MINI_DIFF, FakeLLM, make_report_json, make_final_json
 
 # ---------------------------------------------------------------------------
 # Constants
