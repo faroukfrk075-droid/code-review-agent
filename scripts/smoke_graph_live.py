@@ -8,6 +8,7 @@ Usage (opt-in, requires LLM key + network):
 """
 from __future__ import annotations
 
+import os
 import time
 import sys
 import traceback
@@ -47,6 +48,13 @@ diff --git a/app.py b/app.py
 # ---------------------------------------------------------------------------
 
 def main() -> None:
+    # Initialize variables before try/except so exceptions exit cleanly
+    # without UnboundLocalError (the try/except below references them).
+    elapsed = 0.0
+    sf = bf = pf = all_f = dupes = 0
+    errors = []
+    synth_summary = ""
+
     # Build the graph (no LLM key needed for compilation; real LLM use
     # requires the appropriate key / env var for the chosen provider).
     graph = build_graph()
@@ -60,7 +68,9 @@ def main() -> None:
         result = graph.invoke(state)
         elapsed = time.perf_counter() - t0
     except Exception as exc:  # noqa: BLE001 - capture any crash
-        print(f"graph crashed after {elapsed:.3f}s: {exc}", flush=True)
+        # Sanitize exception output so no secrets leak.
+        safe_exc = str(exc).replace(os.getenv("GITHUB_TOKEN", ""), "REDACTED")
+        print(f"graph crashed after {elapsed:.3f}s: {safe_exc}", flush=True)
         traceback.print_exc()
         sys.exit(1)
 
